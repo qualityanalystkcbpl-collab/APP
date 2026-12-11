@@ -1,0 +1,6 @@
+{
+  "name": "Bengali Live News Ticker",
+  "description": "Your Bengali News Always On Screen — Native Android Studio Kotlin project and live floating RSS news ticker dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

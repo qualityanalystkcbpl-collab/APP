@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_red">#DC2626</color>
+    <color name="brand_yellow">#FACC15</color>
+    <color name="surface_dark">#090B10</color>
+    <color name="surface_card">#121620</color>
+    <color name="launcher_bg">#0E1117</color>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bengali Live News Ticker</string>
+    <string name="app_subtitle">Your Bengali News Always On Screen</string>
+    <string name="app_name_bn">বাংলা লাইভ নিউজ টিকার</string>
+    <string name="notification_channel_name">Live News Ticker Service</string>
+    <string name="notification_channel_desc">Persistent notification keeping the floating Bengali news ticker active</string>
+    <string name="notification_breaking_channel_name">Breaking News Alerts</string>
+    <string name="notification_title">Bengali News Ticker Running</string>
+    <string name="notification_paused">Bengali News Ticker Paused</string>
+    <string name="breaking_label">BREAKING NEWS</string>
+    <string name="breaking_candidate_label">ব্রেকিং নিউজ (Candidate)</string>
+    <string name="breaking_verified_label">ব্রেকিং নিউজ (Verified)</string>
+</resources>
