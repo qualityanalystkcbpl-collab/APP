@@ -875,7 +875,7 @@ private fun InAppLiveTickerBanner(
                 Text(
                     text = activeBreakingEvent.article.title,
                     color = textCol,
-                    fontSize = settings.fontSize.sp,
+                    fontSize = settings.fontSize.sp.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
