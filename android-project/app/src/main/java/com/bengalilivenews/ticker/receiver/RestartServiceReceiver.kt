@@ -24,6 +24,8 @@ class RestartServiceReceiver : BroadcastReceiver() {
             return
         }
 
+        val isRefreshAlarm = intent?.action == ACTION_ALARM_REFRESH
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val settings = app.settingsRepository.getSettings()
@@ -34,7 +36,14 @@ class RestartServiceReceiver : BroadcastReceiver() {
 
                 if (shouldRevive) {
                     try {
-                        FloatingNewsService.start(context)
+                        if (isRefreshAlarm) {
+                            FloatingNewsService.sendAction(
+                                context,
+                                FloatingNewsService.ACTION_BACKGROUND_REFRESH
+                            )
+                        } else {
+                            FloatingNewsService.start(context)
+                        }
                     } catch (_: Exception) {
                         // Safely ignored if OS restricts foreground start without overlay grant
                     }
@@ -43,5 +52,9 @@ class RestartServiceReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    companion object {
+        const val ACTION_ALARM_REFRESH = "com.bengalilivenews.ticker.ACTION_ALARM_REFRESH"
     }
 }

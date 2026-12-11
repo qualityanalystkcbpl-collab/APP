@@ -256,8 +256,14 @@ fun SettingsScreen(
                         colors = SliderDefaults.colors(thumbColor = BroadcastYellow, activeTrackColor = BroadcastRed)
                     )
 
+                    val intervalLabel = if (settings.refreshIntervalMinutes < 60) {
+                        "${settings.refreshIntervalMinutes} Minutes"
+                    } else {
+                        val hours = settings.refreshIntervalMinutes / 60
+                        if (hours == 1) "1 Hour" else "$hours Hours"
+                    }
                     Text(
-                        text = "7. Automatic News & Temperature Refresh Interval: ${settings.refreshIntervalMinutes / 60} Hours",
+                        text = "7. Automatic News & Temperature Refresh Interval: $intervalLabel",
                         color = BroadcastTextPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -266,10 +272,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
+                            5 to "5 Min",
+                            10 to "10 Min (Default)",
+                            15 to "15 Min",
+                            30 to "30 Min",
                             60 to "1 Hour",
-                            120 to "2 Hours (Default)",
-                            240 to "4 Hours",
-                            360 to "6 Hours"
+                            120 to "2 Hours"
                         ).forEach { (mins, label) ->
                             SettingChoiceButton(label, settings.refreshIntervalMinutes == mins) {
                                 onUpdateRefreshIntervalMinutes(mins)

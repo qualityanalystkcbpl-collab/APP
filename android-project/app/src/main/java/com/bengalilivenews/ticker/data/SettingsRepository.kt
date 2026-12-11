@@ -88,7 +88,7 @@ class SettingsRepository(private val context: Context) {
             breakingNewsEnabled = prefs[Keys.BREAKING_ENABLED] ?: true,
             breakingDurationSeconds = (prefs[Keys.BREAKING_DURATION] ?: 9).coerceIn(5, 20),
             refreshIntervalMinutes = (prefs[Keys.REFRESH_INTERVAL_MINUTES]
-                ?: RssFeedConfig.DEFAULT_REFRESH_INTERVAL_MINUTES).coerceIn(30, 720),
+                ?: RssFeedConfig.DEFAULT_REFRESH_INTERVAL_MINUTES).coerceIn(5, 720),
             enabledSourceIds = prefs[Keys.ENABLED_SOURCES] ?: NewsSourceId.defaultEnabledIds(),
             soundNotificationEnabled = prefs[Keys.SOUND_ENABLED] ?: false,
             autoStartAfterReboot = prefs[Keys.AUTO_START_REBOOT] ?: true,
@@ -222,7 +222,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setRefreshIntervalMinutes(minutes: Int) {
-        context.dataStore.edit { it[Keys.REFRESH_INTERVAL_MINUTES] = minutes.coerceIn(30, 720) }
+        context.dataStore.edit { it[Keys.REFRESH_INTERVAL_MINUTES] = minutes.coerceIn(5, 720) }
     }
 
     suspend fun toggleSource(sourceId: String, enabled: Boolean) {

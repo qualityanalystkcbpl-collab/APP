@@ -4,9 +4,13 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 object ServiceStateHolder {
     private val _state = MutableStateFlow(ServiceRuntimeState())
@@ -67,6 +72,10 @@ class FloatingNewsService : Service() {
     private var themeRotationLoopJob: Job? = null
     private var breakingClearJob: Job? = null
     private var latestSettings: TickerSettings = TickerSettings()
+    private val isRefreshingNow = AtomicBoolean(false)
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var screenWakeReceiver: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -88,6 +97,7 @@ class FloatingNewsService : Service() {
         observeSettingsAndCache()
         startPeriodicRefreshLoop()
         startThemeRotationLoop()
+        registerNetworkAndScreenTriggers()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,6 +107,7 @@ class FloatingNewsService : Service() {
                     settingsRepository.setTickerWasRunning(false)
                     settingsRepository.setUserStoppedTicker(true)
                     cancelScheduledRestart(this@FloatingNewsService)
+                    cancelScheduledRefreshAlarm(this@FloatingNewsService)
                     stopSelf()
                 }
                 return START_NOT_STICKY
@@ -116,6 +127,11 @@ class FloatingNewsService : Service() {
                     performNewsAndWeatherRefresh(forceWeather = true)
                 }
             }
+            ACTION_BACKGROUND_REFRESH -> {
+                serviceScope.launch {
+                    refreshIfStaleOrOffline(minAgeMs = 30_000L)
+                }
+            }
             ACTION_SYNC_FROM_CACHE -> {
                 serviceScope.launch {
                     syncOverlayFromCache()
@@ -129,6 +145,8 @@ class FloatingNewsService : Service() {
                     settingsRepository.setTickerWasRunning(true)
                     settingsRepository.setUserStoppedTicker(false)
                     cancelScheduledRestart(this@FloatingNewsService)
+                    val intervalMs = settingsRepository.getSettings().refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+                    refreshIfStaleOrOffline(minAgeMs = intervalMs)
                 }
             }
         }
@@ -252,60 +270,149 @@ class FloatingNewsService : Service() {
         }
     }
 
+    private fun registerNetworkAndScreenTriggers() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            connectivityManager = cm
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    serviceScope.launch {
+                        val lastErr = ServiceStateHolder.state.value.lastError
+                        val intervalMs = latestSettings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+                        val minAge = if (lastErr != null) 15_000L else intervalMs
+                        refreshIfStaleOrOffline(minAgeMs = minAge)
+                    }
+                }
+            }
+            networkCallback = callback
+            cm?.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {}
+
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    serviceScope.launch {
+                        val intervalMs = latestSettings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+                        refreshIfStaleOrOffline(minAgeMs = intervalMs)
+                    }
+                }
+            }
+            screenWakeReceiver = receiver
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private suspend fun refreshIfStaleOrOffline(minAgeMs: Long) {
+        val settings = settingsRepository.getSettings()
+        latestSettings = settings
+        val (cached, lastSavedTs) = newsRepository.loadCachedArticles()
+        val lastTs = maxOf(lastSavedTs, ServiceStateHolder.state.value.lastRefreshMillis)
+        val ageMs = System.currentTimeMillis() - lastTs
+        val hasError = ServiceStateHolder.state.value.lastError != null
+        val intervalMs = settings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+
+        if (cached.isEmpty() || lastTs == 0L || ageMs >= minAgeMs || hasError) {
+            val ok = performNewsAndWeatherRefresh(forceWeather = false)
+            scheduleBackgroundRefreshAlarm(
+                this@FloatingNewsService,
+                if (ok) intervalMs else RETRY_OFFLINE_DELAY_MS
+            )
+        } else {
+            scheduleBackgroundRefreshAlarm(
+                this@FloatingNewsService,
+                (intervalMs - ageMs).coerceAtLeast(60_000L)
+            )
+        }
+    }
+
     private fun startPeriodicRefreshLoop() {
         refreshLoopJob?.cancel()
         refreshLoopJob = serviceScope.launch {
+            val initialSettings = settingsRepository.getSettings()
+            latestSettings = initialSettings
             val (_, lastSavedTs) = newsRepository.loadCachedArticles()
-            val intervalMs = latestSettings.refreshIntervalMinutes.coerceIn(30, 720) * 60_000L
+            val initialIntervalMs = initialSettings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
             val ageMs = System.currentTimeMillis() - lastSavedTs
-            if (lastSavedTs == 0L || ageMs >= intervalMs) {
-                performNewsAndWeatherRefresh(forceWeather = false)
+
+            if (lastSavedTs == 0L || ageMs >= initialIntervalMs) {
+                val ok = performNewsAndWeatherRefresh(forceWeather = false)
+                val firstWait = if (ok) initialIntervalMs else RETRY_OFFLINE_DELAY_MS
+                scheduleBackgroundRefreshAlarm(this@FloatingNewsService, firstWait)
+                delay(firstWait)
             } else {
-                val weather = weatherRepository.refreshWeatherIfNeeded(latestSettings.manualCityName)
-                ServiceStateHolder.update { it.copy(weather = weather) }
-                delay((intervalMs - ageMs).coerceAtLeast(60_000L))
+                val weather = runCatching {
+                    weatherRepository.refreshWeatherIfNeeded(initialSettings.manualCityName)
+                }.getOrNull()
+                if (weather != null) {
+                    ServiceStateHolder.update { it.copy(weather = weather) }
+                }
+                val remainingMs = (initialIntervalMs - ageMs).coerceAtLeast(60_000L)
+                scheduleBackgroundRefreshAlarm(this@FloatingNewsService, remainingMs)
+                delay(remainingMs)
             }
 
             while (isActive) {
-                performNewsAndWeatherRefresh(forceWeather = false)
-                val nextIntervalMs = latestSettings.refreshIntervalMinutes.coerceIn(30, 720) * 60_000L
-                delay(nextIntervalMs)
+                val ok = performNewsAndWeatherRefresh(forceWeather = false)
+                val nextIntervalMs = latestSettings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+                val waitMs = if (ok) nextIntervalMs else RETRY_OFFLINE_DELAY_MS
+                scheduleBackgroundRefreshAlarm(this@FloatingNewsService, waitMs)
+                delay(waitMs)
             }
         }
     }
 
-    private suspend fun performNewsAndWeatherRefresh(forceWeather: Boolean) {
-        val settings = settingsRepository.getSettings()
-        val result = newsRepository.refreshNews(settings.enabledSourceIds)
-        val weather = weatherRepository.refreshWeatherIfNeeded(
-            manualCityName = settings.manualCityName,
-            forceRefresh = forceWeather
-        )
-
-        ServiceStateHolder.update {
-            it.copy(
-                articles = result.articles,
-                feedSummaries = result.summaries,
-                lastRefreshMillis = result.fetchedAtMillis,
-                weather = weather,
-                lastError = if (result.fromCacheOnly) "Offline — showing cached Bengali headlines" else null
-            )
+    private suspend fun performNewsAndWeatherRefresh(forceWeather: Boolean): Boolean {
+        if (!isRefreshingNow.compareAndSet(false, true)) {
+            return true
         }
-
-        if (shouldDisplayFloatingOverlay(settings)) {
-            overlayManager.showOrUpdate(settings, result.articles, weather)
-        } else {
-            overlayManager.hide()
-        }
-
-        val breaking = result.newlyDiscoveredBreaking
-        if (breaking != null && settings.breakingNewsEnabled) {
-            val event = BreakingNewsEvent(
-                article = breaking,
-                isTestAlert = false,
-                durationSeconds = settings.breakingDurationSeconds
+        try {
+            val settings = settingsRepository.getSettings()
+            latestSettings = settings
+            val result = newsRepository.refreshNews(settings.enabledSourceIds)
+            val weather = weatherRepository.refreshWeatherIfNeeded(
+                manualCityName = settings.manualCityName,
+                forceRefresh = forceWeather
             )
-            publishBreakingEvent(event, settings)
+
+            ServiceStateHolder.update {
+                it.copy(
+                    articles = result.articles,
+                    feedSummaries = result.summaries,
+                    lastRefreshMillis = result.fetchedAtMillis,
+                    weather = weather,
+                    lastError = if (result.fromCacheOnly) "Offline — showing cached Bengali headlines" else null
+                )
+            }
+
+            if (shouldDisplayFloatingOverlay(settings)) {
+                overlayManager.showOrUpdate(settings, result.articles, weather)
+            } else {
+                overlayManager.hide()
+            }
+            updateNotification(settings.isPaused)
+
+            val breaking = result.newlyDiscoveredBreaking
+            if (breaking != null && settings.breakingNewsEnabled) {
+                val event = BreakingNewsEvent(
+                    article = breaking,
+                    isTestAlert = false,
+                    durationSeconds = settings.breakingDurationSeconds
+                )
+                publishBreakingEvent(event, settings)
+            }
+            return !result.fromCacheOnly
+        } catch (_: Exception) {
+            return false
+        } finally {
+            isRefreshingNow.set(false)
         }
     }
 
@@ -390,8 +497,10 @@ class FloatingNewsService : Service() {
 
         val count = ServiceStateHolder.state.value.articles.size
         val modeNote = if (latestSettings.floatOverOtherApps) "Overlay ON" else "In-App Only"
+        val mins = latestSettings.refreshIntervalMinutes.coerceIn(5, 720)
+        val freqLabel = if (mins < 60) "${mins}m" else "${mins / 60}h"
         val contentText = if (count > 0) {
-            "$count headlines • $modeNote • Refreshes every ${latestSettings.refreshIntervalMinutes / 60}h"
+            "$count headlines • $modeNote • Refreshes every $freqLabel"
         } else {
             "Fetching live Bengali headlines..."
         }
@@ -417,6 +526,8 @@ class FloatingNewsService : Service() {
             PermissionHelper.canDrawOverlays(this)
         ) {
             scheduleServiceRestart(applicationContext)
+            val intervalMs = latestSettings.refreshIntervalMinutes.coerceIn(5, 720) * 60_000L
+            scheduleBackgroundRefreshAlarm(applicationContext, intervalMs)
             overlayManager.showOrUpdate(
                 settings = latestSettings,
                 articles = ServiceStateHolder.state.value.articles,
@@ -430,6 +541,14 @@ class FloatingNewsService : Service() {
         refreshLoopJob?.cancel()
         themeRotationLoopJob?.cancel()
         breakingClearJob?.cancel()
+        try {
+            networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
+        } catch (_: Exception) {}
+        networkCallback = null
+        try {
+            screenWakeReceiver?.let { unregisterReceiver(it) }
+        } catch (_: Exception) {}
+        screenWakeReceiver = null
         overlayManager.hide()
         ServiceStateHolder.update { it.copy(isServiceRunning = false) }
         serviceScope.cancel()
@@ -441,14 +560,56 @@ class FloatingNewsService : Service() {
     companion object {
         const val NOTIFICATION_ID = 1001
         private const val RESTART_REQUEST_CODE = 2002
+        private const val REFRESH_ALARM_REQUEST_CODE = 2003
+        private const val RETRY_OFFLINE_DELAY_MS = 90_000L
 
         const val ACTION_START = "com.bengalilivenews.ticker.ACTION_START"
         const val ACTION_STOP = "com.bengalilivenews.ticker.ACTION_STOP"
         const val ACTION_TOGGLE_PAUSE = "com.bengalilivenews.ticker.ACTION_TOGGLE_PAUSE"
         const val ACTION_TOGGLE_FLOAT_OVER_APPS = "com.bengalilivenews.ticker.ACTION_TOGGLE_FLOAT_OVER_APPS"
         const val ACTION_MANUAL_REFRESH = "com.bengalilivenews.ticker.ACTION_MANUAL_REFRESH"
+        const val ACTION_BACKGROUND_REFRESH = "com.bengalilivenews.ticker.ACTION_BACKGROUND_REFRESH"
         const val ACTION_SYNC_FROM_CACHE = "com.bengalilivenews.ticker.ACTION_SYNC_FROM_CACHE"
         const val ACTION_TEST_BREAKING = "com.bengalilivenews.ticker.ACTION_TEST_BREAKING"
+
+        fun scheduleBackgroundRefreshAlarm(context: Context, delayMs: Long) {
+            try {
+                val alarmIntent = Intent(context, RestartServiceReceiver::class.java).apply {
+                    action = RestartServiceReceiver.ACTION_ALARM_REFRESH
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    REFRESH_ALARM_REQUEST_CODE,
+                    alarmIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(60_000L),
+                    pendingIntent
+                )
+            } catch (_: Exception) {}
+        }
+
+        fun cancelScheduledRefreshAlarm(context: Context) {
+            try {
+                val alarmIntent = Intent(context, RestartServiceReceiver::class.java).apply {
+                    action = RestartServiceReceiver.ACTION_ALARM_REFRESH
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    REFRESH_ALARM_REQUEST_CODE,
+                    alarmIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+                )
+                if (pendingIntent != null) {
+                    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    alarmManager.cancel(pendingIntent)
+                    pendingIntent.cancel()
+                }
+            } catch (_: Exception) {}
+        }
 
         fun scheduleServiceRestart(context: Context) {
             try {

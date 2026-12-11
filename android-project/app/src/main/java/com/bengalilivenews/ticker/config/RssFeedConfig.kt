@@ -5,7 +5,7 @@ package com.bengalilivenews.ticker.config
  * Add or adjust feed URLs here in future app releases without modifying repository or UI code.
  */
 object RssFeedConfig {
-    const val DEFAULT_REFRESH_INTERVAL_MINUTES = 120
+    const val DEFAULT_REFRESH_INTERVAL_MINUTES = 10
     const val MAX_CACHED_ARTICLES = 120
     const val MAX_SEEN_HEADLINE_HISTORY = 500
     const val REQUEST_CONNECT_TIMEOUT_SECONDS = 12L

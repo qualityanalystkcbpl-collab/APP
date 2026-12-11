@@ -1340,6 +1340,7 @@ class MarqueeTickerCanvasView(
             Segment(article, formatted, w)
         }
         totalStripWidth = segments.sumOf { it.widthPx.toDouble() }.toFloat().coerceAtLeast(1f)
+        scrollOffsetPx = if (totalStripWidth > 1f) scrollOffsetPx % totalStripWidth else 0f
         startIfNeeded()
         invalidate()
     }

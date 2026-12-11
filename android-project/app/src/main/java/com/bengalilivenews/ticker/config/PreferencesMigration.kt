@@ -12,7 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  * upgrade seamlessly without losing user settings, cached news, or seen headline history.
  */
 object PreferencesMigration {
-    const val CURRENT_SCHEMA_VERSION = 2
+    const val CURRENT_SCHEMA_VERSION = 3
 
     private val KEY_SCHEMA_VERSION = intPreferencesKey("prefs_schema_version")
     private val KEY_SPEED = stringPreferencesKey("speed")
@@ -41,11 +41,17 @@ object PreferencesMigration {
                     mutable[KEY_NEXT_THEME_CHANGE_AT] =
                         System.currentTimeMillis() + TickerThemeConfig.THEME_ROTATION_INTERVAL_MS
                 }
-                // Upgrade legacy 60s refresh key to 120 minutes while keeping all cached news intact
                 if (!mutable.contains(KEY_REFRESH_INTERVAL_MINUTES)) {
                     mutable[KEY_REFRESH_INTERVAL_MINUTES] = RssFeedConfig.DEFAULT_REFRESH_INTERVAL_MINUTES
                 }
                 mutable.remove(KEY_LEGACY_REFRESH_SECONDS)
+            }
+
+            if (existingVersion < 3) {
+                val prevInterval = mutable[KEY_REFRESH_INTERVAL_MINUTES]
+                if (prevInterval == null || prevInterval == 120) {
+                    mutable[KEY_REFRESH_INTERVAL_MINUTES] = RssFeedConfig.DEFAULT_REFRESH_INTERVAL_MINUTES
+                }
                 mutable[KEY_SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             }
 

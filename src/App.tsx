@@ -94,7 +94,7 @@ const DEFAULT_SETTINGS: TickerSettingsState = {
   position: 'TOP',
   customYPercent: 6,
   breakingDurationSeconds: 9,
-  refreshIntervalMinutes: 120,
+  refreshIntervalMinutes: 10,
   enabledSourceIds: DEFAULT_SOURCES.map((s) => s.id),
   manualCityName: '',
 };
@@ -402,10 +402,10 @@ export default function App() {
     fetchWeather();
   }, [fetchFeeds, fetchWeather]);
 
-  // Automatic 2-hour (120 minute) periodic refresh while service is running
+  // Automatic periodic refresh while service is running
   useEffect(() => {
     if (!settings.serviceRunning) return;
-    const intervalMs = Math.max(30, settings.refreshIntervalMinutes) * 60 * 1000;
+    const intervalMs = Math.max(5, settings.refreshIntervalMinutes) * 60 * 1000;
     const id = window.setInterval(() => {
       fetchFeeds();
       fetchWeather();

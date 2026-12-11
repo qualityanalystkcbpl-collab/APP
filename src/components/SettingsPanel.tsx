@@ -230,10 +230,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </label>
           <div className="flex flex-wrap gap-2">
             {[
+              { mins: 5, label: '5 Min' },
+              { mins: 10, label: '10 Min (Default)' },
+              { mins: 15, label: '15 Min' },
+              { mins: 30, label: '30 Min' },
               { mins: 60, label: '1 Hour' },
-              { mins: 120, label: '2 Hours (Default)' },
-              { mins: 240, label: '4 Hours' },
-              { mins: 360, label: '6 Hours' },
+              { mins: 120, label: '2 Hours' },
             ].map((opt) => (
               <button
                 key={opt.mins}

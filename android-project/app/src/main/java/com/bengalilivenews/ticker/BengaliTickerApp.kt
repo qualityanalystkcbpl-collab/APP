@@ -14,9 +14,15 @@ import com.bengalilivenews.ticker.data.NewsRepository
 import com.bengalilivenews.ticker.data.SettingsRepository
 import com.bengalilivenews.ticker.data.WeatherRepository
 import com.bengalilivenews.ticker.worker.NewsSyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class BengaliTickerApp : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var settingsRepository: SettingsRepository
         private set
@@ -31,7 +37,12 @@ class BengaliTickerApp : Application() {
         newsRepository = NewsRepository(settingsRepository)
         weatherRepository = WeatherRepository(this, settingsRepository)
         createNotificationChannels()
-        scheduleBackgroundSync()
+        appScope.launch {
+            val savedInterval = runCatching {
+                settingsRepository.getSettings().refreshIntervalMinutes
+            }.getOrDefault(10)
+            scheduleBackgroundSync(savedInterval)
+        }
     }
 
     private fun createNotificationChannels() {
@@ -62,8 +73,9 @@ class BengaliTickerApp : Application() {
         }
     }
 
-    fun scheduleBackgroundSync(intervalMinutes: Int = 120) {
-        val safeMinutes = intervalMinutes.coerceIn(30, 720).toLong()
+    fun scheduleBackgroundSync(intervalMinutes: Int = 10) {
+        // WorkManager enforces a 15-minute minimum periodic interval; shorter intervals (5-10m) are driven by FloatingNewsService AlarmManager wakeups.
+        val safeMinutes = intervalMinutes.coerceIn(15, 720).toLong()
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()

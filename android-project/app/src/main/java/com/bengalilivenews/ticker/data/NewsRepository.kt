@@ -104,8 +104,10 @@ class NewsRepository(
             try {
                 val request = Request.Builder()
                     .url(source.feedUrl)
-                    .header("User-Agent", "BengaliLiveNewsTicker/1.0 (Android RSS Reader)")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
                     .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml")
+                    .header("Cache-Control", "no-cache, no-store")
+                    .header("Pragma", "no-cache")
                     .build()
 
                 client.newCall(request).execute().use { response ->
