@@ -16,6 +16,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -61,6 +62,8 @@ class OverlayManager(
     private var rootContainer: OverlayRootFrame? = null
     private var tickerCardFrame: FrameLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var dragGripOverlay: View? = null
+    private var dragGripLayoutParams: WindowManager.LayoutParams? = null
     private var expandedRow: LinearLayout? = null
     private var tempBadgeContainer: LinearLayout? = null
     private var tempBadgeTextView: TextView? = null
@@ -84,6 +87,8 @@ class OverlayManager(
     private var currentWeather: WeatherState = WeatherState()
     private var activeBreakingEvent: BreakingNewsEvent? = null
     private var isAttached = false
+    private var isDragGripAttached = false
+    private var lastLeftCutoutPx = 0
 
     private var bengaliTypeface: Typeface = Typeface.SANS_SERIF
 
@@ -270,11 +275,13 @@ class OverlayManager(
             windowHeightPx,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0
+            alpha = resolvePassthroughWindowAlpha()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -326,14 +333,13 @@ class OverlayManager(
             setPadding(dpToPx(6), 0, dpToPx(8), 0)
         }
 
-        // 1. Slim Vertical Drag Handle (left)
+        // 1. Slim Vertical Drag Handle visual indicator (left)
         val dragHandle = ImageView(context).apply {
             setImageResource(R.drawable.ic_drag_handle)
             contentDescription = "Drag ticker vertically"
             setPadding(dpToPx(1), dpToPx(2), dpToPx(1), dpToPx(2))
             layoutParams = LinearLayout.LayoutParams(dpToPx(14), LinearLayout.LayoutParams.MATCH_PARENT)
         }
-        attachVerticalDragListener(dragHandle)
 
         // 2. Slim Continuous Bengali Marquee Canvas (maximum horizontal room)
         val contentHost = FrameLayout(context).apply {
@@ -401,7 +407,6 @@ class OverlayManager(
             includeFontPadding = false
         }
         badge.addView(badgeLabel)
-        attachVerticalDragListener(badge)
 
         row.addView(dragHandle)
         row.addView(contentHost)
@@ -429,9 +434,35 @@ class OverlayManager(
             insets
         }
 
+        // Tiny transparent touch-only hitbox over ONLY the left drag grip icon so touches anywhere
+        // on the scrolling news box pass straight through to the underlying screen/apps.
+        val gripView = View(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Drag ticker vertically"
+        }
+        attachVerticalDragListener(gripView)
+        val gripParams = WindowManager.LayoutParams(
+            dpToPx(24),
+            visualHeightPx,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = horizMarginPx + lastLeftCutoutPx
+            y = params.y + topPadPx
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+
         rootContainer = container
         tickerCardFrame = cardFrame
         layoutParams = params
+        dragGripOverlay = gripView
+        dragGripLayoutParams = gripParams
         expandedRow = row
         dragHandleView = dragHandle
         tempBadgeContainer = badge
@@ -443,6 +474,12 @@ class OverlayManager(
             windowManager.addView(container, params)
             isAttached = true
             applyHorizontalCutoutPadding(container.rootWindowInsets)
+            try {
+                windowManager.addView(gripView, gripParams)
+                isDragGripAttached = true
+            } catch (_: Exception) {
+                isDragGripAttached = false
+            }
             container.animate()
                 .alpha(1f)
                 .setDuration(TickerAnimationConfig.FADE_TRANSITION_DURATION_MS)
@@ -453,12 +490,38 @@ class OverlayManager(
         }
     }
 
+    private fun resolvePassthroughWindowAlpha(): Float {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
+            val maxAllowed = im?.maximumObscuringOpacityForTouch ?: 0.8f
+            return (maxAllowed - 0.02f).coerceIn(0.45f, 0.78f)
+        }
+        return 1.0f
+    }
+
     private fun handleExternalDragDelta(deltaY: Int) {
         val lp = layoutParams ?: return
         val (minY, maxY) = getSafeVerticalBounds(lp.height)
         lp.y = (lp.y + deltaY).coerceIn(minY, maxY)
         try {
             windowManager.updateViewLayout(rootContainer, lp)
+        } catch (_: Exception) {}
+        syncDragGripOverlayPosition(lp.y)
+    }
+
+    private fun syncDragGripOverlayPosition(mainWindowY: Int, visualHeightPx: Int? = null) {
+        val gripView = dragGripOverlay ?: return
+        val gripLp = dragGripLayoutParams ?: return
+        if (!isDragGripAttached) return
+        val topPadPx = dpToPx(TickerAnimationConfig.TICKER_SHADOW_TOP_PAD_DP)
+        val horizMarginPx = dpToPx(TickerAnimationConfig.TICKER_HORIZONTAL_MARGIN_DP)
+        gripLp.x = horizMarginPx + lastLeftCutoutPx
+        gripLp.y = mainWindowY + topPadPx
+        if (visualHeightPx != null) {
+            gripLp.height = visualHeightPx
+        }
+        try {
+            windowManager.updateViewLayout(gripView, gripLp)
         } catch (_: Exception) {}
     }
 
@@ -500,6 +563,7 @@ class OverlayManager(
                         try {
                             windowManager.updateViewLayout(rootContainer, lp)
                         } catch (_: Exception) {}
+                        syncDragGripOverlayPosition(lp.y)
                     }
                     true
                 }
@@ -525,6 +589,7 @@ class OverlayManager(
 
         lp.width = WindowManager.LayoutParams.MATCH_PARENT
         lp.height = targetWindowHeight
+        lp.alpha = resolvePassthroughWindowAlpha()
         lp.y = resolveYPosition(settings, targetWindowHeight)
 
         tickerCardFrame?.let { card ->
@@ -539,6 +604,7 @@ class OverlayManager(
         try {
             windowManager.updateViewLayout(root, lp)
         } catch (_: Exception) {}
+        syncDragGripOverlayPosition(lp.y, visualHeightPx)
 
         val targetPalette = TickerThemeConfig.resolvePalette(
             settings.theme,
@@ -760,7 +826,9 @@ class OverlayManager(
                 rightCutout = cutout.safeInsetRight
             }
         }
+        lastLeftCutoutPx = leftCutout
         row.setPadding(dpToPx(6) + leftCutout, 0, dpToPx(8) + rightCutout, 0)
+        layoutParams?.let { syncDragGripOverlayPosition(it.y) }
     }
 
     private fun repositionAfterOrientationChange() {
@@ -771,6 +839,7 @@ class OverlayManager(
         try {
             windowManager.updateViewLayout(root, lp)
         } catch (_: Exception) {}
+        syncDragGripOverlayPosition(lp.y)
     }
 
     private fun playBreakingChime() {
@@ -794,6 +863,17 @@ class OverlayManager(
         highlightAnimator = null
         breakingDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         marqueeView?.stop()
+
+        dragGripOverlay?.let {
+            if (isDragGripAttached) {
+                try {
+                    windowManager.removeViewImmediate(it)
+                } catch (_: Exception) {}
+            }
+        }
+        dragGripOverlay = null
+        dragGripLayoutParams = null
+        isDragGripAttached = false
 
         rootContainer?.let {
             if (isAttached) {

@@ -287,11 +287,11 @@ export const FloatingTickerSimulator: React.FC<FloatingTickerSimulatorProps> = (
           {/* Simulated Host App Content underneath the overlay */}
           <SimulatedHostApp appId={simulatedApp} />
 
-          {/* Full-Width Edge-to-Edge Slim Rounded Floating WindowManager Overlay */}
+          {/* Full-Width Edge-to-Edge Slim Rounded Floating WindowManager Overlay (touch-passthrough) */}
           {showFloatingOverlay ? (
             <div
               style={{ top: `${resolvedTopPercent}%` }}
-              className="absolute left-0 right-0 z-30 w-full select-none transition-opacity duration-300"
+              className="pointer-events-none absolute left-0 right-0 z-30 w-full select-none transition-opacity duration-300"
             >
               <div
                 style={{
@@ -302,7 +302,7 @@ export const FloatingTickerSimulator: React.FC<FloatingTickerSimulatorProps> = (
                     ? `${glowShadow}, 0 0 18px rgba(255,255,255,${(0.28 * bgOpacity).toFixed(2)})`
                     : glowShadow,
                 }}
-                className={`relative flex w-full items-center gap-1.5 overflow-hidden rounded-[16px] border-[1.25px] px-2 backdrop-blur-md animate-broadcast-gradient transition-all duration-700 ease-in-out ${heightClass}`}
+                className={`pointer-events-none relative flex w-full items-center gap-1.5 overflow-hidden rounded-[16px] border-[1.25px] px-2 backdrop-blur-md animate-broadcast-gradient transition-all duration-700 ease-in-out ${heightClass}`}
               >
                 {/* Soft glass specular reflection (strictly behind text) */}
                 <div
@@ -323,7 +323,7 @@ export const FloatingTickerSimulator: React.FC<FloatingTickerSimulatorProps> = (
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   aria-label="Drag floating ticker vertically"
-                  className="relative z-10 flex h-full shrink-0 cursor-ns-resize touch-none items-center px-0.5 opacity-80 hover:opacity-100"
+                  className="pointer-events-auto relative z-10 flex h-full shrink-0 cursor-ns-resize touch-none items-center px-0.5 opacity-80 hover:opacity-100"
                   title="Drag up or down"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
