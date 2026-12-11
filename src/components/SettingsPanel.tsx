@@ -342,7 +342,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
 
         {/* App Version & Upgrade Compatibility */}
-        <div className="rounded-lg border border-slate-800 bg-[#090B10] p-3.5 text-xs text-slate-400 space-y-1">
+        <div className="rounded-lg border border-slate-800 bg-[#090B10] p-3.5 text-xs text-slate-400 space-y-2">
+          <div className="inline-flex rounded-lg p-[1.5px] animate-credit-border">
+            <div className="rounded-[7px] bg-[#0B0F17] px-3 py-1">
+              <span className="text-[11px] font-extrabold tracking-wider animate-credit-text">
+                APP CREDIT BY KALYAN SARKAR
+              </span>
+            </div>
+          </div>
           <div className="font-semibold text-slate-100">App Version: 1.1.0</div>
           <div className="font-mono-tabular">Package: com.bengalilivenews.ticker · Build 2</div>
           <div>

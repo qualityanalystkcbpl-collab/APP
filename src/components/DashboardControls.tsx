@@ -469,8 +469,18 @@ export const DashboardControls: React.FC<DashboardControlsProps> = ({
               </span>
             </div>
             <h2 className="mt-1 text-base font-semibold text-white">
-              Your Bengali News Always On Screen (Auto-refreshes every {settings.refreshIntervalMinutes / 60} hours)
+              Your Bengali News Always On Screen (Auto-refreshes every{' '}
+              {settings.refreshIntervalMinutes < 60
+                ? `${settings.refreshIntervalMinutes} minutes`
+                : `${settings.refreshIntervalMinutes / 60} hour${settings.refreshIntervalMinutes >= 120 ? 's' : ''}`})
             </h2>
+            <div className="mt-2 inline-flex rounded-lg p-[1.5px] animate-credit-border">
+              <div className="rounded-[7px] bg-[#0B0F17] px-3 py-1">
+                <span className="text-[11px] font-extrabold tracking-wider animate-credit-text">
+                  APP CREDIT BY KALYAN SARKAR
+                </span>
+              </div>
+            </div>
           </div>
 
           <button

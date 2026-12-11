@@ -1,7 +1,14 @@
 package com.bengalilivenews.ticker.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -419,12 +431,54 @@ fun SettingsScreen(
 
         // App Version & Upgrade Compatibility Card
         item {
+            val creditTransition = rememberInfiniteTransition(label = "settings_credit_anim")
+            val creditShift by creditTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 700f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "settings_credit_shift"
+            )
+            val creditColors = listOf(
+                Color(0xFFFDE047),
+                Color(0xFFFB7185),
+                Color(0xFF38BDF8),
+                Color(0xFFC084FC),
+                Color(0xFF34D399),
+                Color(0xFFFDE047)
+            )
+            val creditBrush = Brush.linearGradient(
+                colors = creditColors,
+                start = Offset(creditShift - 260f, 0f),
+                end = Offset(creditShift + 260f, 32f),
+                tileMode = TileMode.Mirror
+            )
+
             Card(
                 colors = CardDefaults.cardColors(containerColor = BroadcastSurfaceAlt),
                 border = BorderStroke(1.dp, BroadcastBorder),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BroadcastDarkBg)
+                            .border(1.2.dp, creditBrush, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "APP CREDIT BY KALYAN SARKAR",
+                            style = TextStyle(
+                                brush = creditBrush,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp
+                            )
+                        )
+                    }
                     Text(
                         text = "App Version: ${BuildConfig.VERSION_NAME}",
                         color = BroadcastTextPrimary,

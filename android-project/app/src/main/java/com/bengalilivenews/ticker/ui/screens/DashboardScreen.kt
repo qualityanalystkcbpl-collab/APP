@@ -64,8 +64,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -161,6 +163,8 @@ fun DashboardScreen(
                         color = BroadcastTextMuted,
                         fontSize = 13.sp
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AnimatedAppCreditBadge()
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(onClick = onManualRefresh, enabled = !isRefreshing) {
@@ -747,6 +751,72 @@ fun DashboardScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun AnimatedAppCreditBadge() {
+    val transition = rememberInfiniteTransition(label = "app_credit_color_anim")
+    val shiftPx by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 700f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "credit_gradient_shift"
+    )
+    val glowAlpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "credit_border_glow"
+    )
+
+    val rainbowColors = listOf(
+        Color(0xFFFDE047),
+        Color(0xFFFB7185),
+        Color(0xFF38BDF8),
+        Color(0xFFC084FC),
+        Color(0xFF34D399),
+        Color(0xFFFDE047)
+    )
+
+    val textBrush = Brush.linearGradient(
+        colors = rainbowColors,
+        start = Offset(shiftPx - 280f, 0f),
+        end = Offset(shiftPx + 280f, 36f),
+        tileMode = TileMode.Mirror
+    )
+
+    val borderBrush = Brush.linearGradient(
+        colors = rainbowColors.map { it.copy(alpha = glowAlpha) },
+        start = Offset(shiftPx - 240f, 0f),
+        end = Offset(shiftPx + 240f, 0f),
+        tileMode = TileMode.Mirror
+    )
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(BroadcastSurface)
+            .border(width = 1.2.dp, brush = borderBrush, shape = RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = "APP CREDIT BY KALYAN SARKAR",
+            style = TextStyle(
+                brush = textBrush,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.7.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
